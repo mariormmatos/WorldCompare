@@ -1,0 +1,704 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="WorldCompare">
+<meta name="mobile-web-app-capable" content="yes">
+<title>WorldCompare</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg:       #0d1117;
+    --bg2:      #131b24;
+    --bg3:      #1a2332;
+    --card:     #1a2332;
+    --card2:    #1f2b3e;
+    --border:   rgba(255,255,255,0.07);
+    --cyan:     #4dd9e8;
+    --cyan2:    #38c4d3;
+    --cyan-dim: rgba(77,217,232,0.10);
+    --green:    #34c759;
+    --gold:     #f5c842;
+    --text:     #e8edf4;
+    --text2:    #7a8fa8;
+    --text3:    #3d4f63;
+    --red:      #ff5a5a;
+    --r:        16px;
+    --rsm:      10px;
+  }
+  html, body { background:#0d1117 !important; }
+  * { box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent; }
+  canvas { background:transparent !important; display:block; }
+  body {
+    background:var(--bg); color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,'SF Pro Display',sans-serif;
+    -webkit-font-smoothing:antialiased;
+    min-height:100vh; min-height:-webkit-fill-available;
+    overscroll-behavior:none;
+    padding-top:env(safe-area-inset-top);
+  }
+
+  /* NAV */
+  .nav {
+    display:flex; align-items:center; justify-content:space-between;
+    padding:14px 16px 12px;
+    background:rgba(13,17,23,.96);
+    backdrop-filter:blur(20px); -webkit-backdrop-filter:blur(20px);
+    border-bottom:1px solid var(--border);
+    position:sticky; top:0; z-index:200;
+  }
+  .nav-center { display:flex; align-items:center; gap:8px; }
+  .nav-title { font-size:17px; font-weight:700; color:var(--cyan); }
+  .nav-btn {
+    width:44px; height:44px; border:none;
+    background:var(--cyan-dim); color:var(--cyan);
+    border:1px solid rgba(77,217,232,.2);
+    border-radius:50%; display:flex; align-items:center; justify-content:center;
+    cursor:pointer; font-size:18px; transition:all .15s;
+  }
+  .nav-btn:active { opacity:.7; transform:scale(.95); }
+  .nav-btn.hidden { visibility:hidden; }
+
+  /* VIEWS */
+  .view { display:none; flex-direction:column; padding-bottom:calc(24px + env(safe-area-inset-bottom)); }
+  .view.active { display:flex; }
+
+  /* LABELS */
+  .slabel {
+    font-size:11px; font-weight:700; letter-spacing:1.2px;
+    color:var(--text3); text-transform:uppercase;
+    padding:16px 16px 8px;
+    background:var(--bg);
+  }
+
+  /* ── INDICATOR PICKER ── */
+  .ind-card {
+    margin:10px 16px 0;
+    background:var(--card); border:1px solid var(--border);
+    border-radius:var(--r); overflow:hidden;
+  }
+  .area-tabs {
+    display:flex; overflow-x:auto; scrollbar-width:none;
+    background:var(--bg3); border-bottom:1px solid var(--border);
+  }
+  .area-tabs::-webkit-scrollbar { display:none; }
+  .area-tab {
+    flex-shrink:0; padding:11px 14px;
+    font-size:13px; font-weight:600; color:var(--text2);
+    cursor:pointer; border-bottom:2px solid transparent;
+    white-space:nowrap; transition:all .15s;
+  }
+  .area-tab.active { color:var(--cyan); border-bottom-color:var(--cyan); }
+
+  .ind-list { display:flex; flex-direction:column; }
+  .ind-item {
+    display:flex; align-items:center; justify-content:space-between;
+    padding:13px 16px; border-bottom:1px solid var(--border);
+    cursor:pointer; transition:background .1s; gap:10px;
+  }
+  .ind-item:last-child { border-bottom:none; }
+  .ind-item:active { background:var(--bg3); }
+  .ind-item.sel { background:var(--cyan-dim); }
+  .ind-left { display:flex; align-items:center; gap:10px; }
+  .ind-icon { font-size:18px; width:24px; text-align:center; flex-shrink:0; }
+  .ind-name { font-size:14px; font-weight:500; color:var(--text); }
+  .ind-desc { font-size:11px; color:var(--text2); margin-top:1px; }
+  .ind-check { color:var(--cyan); font-size:16px; flex-shrink:0; }
+
+  /* ── SEARCH ── */
+  .search-wrap { padding:10px 16px 4px; position:relative; background:var(--bg); }
+  .search-icon {
+    position:absolute; left:28px; top:50%; transform:translateY(-50%);
+    color:var(--text3); font-size:15px; pointer-events:none;
+  }
+  .search-input {
+    width:100%; padding:12px 16px 12px 40px;
+    background:var(--card); border:1px solid var(--border);
+    border-radius:var(--rsm); color:var(--text);
+    font-size:16px; font-family:inherit; outline:none; -webkit-appearance:none;
+  }
+  .search-input::placeholder { color:var(--text3); }
+  .search-input:focus { border-color:rgba(77,217,232,.3); }
+  .search-results {
+    margin:4px 16px 0; background:var(--card); border:1px solid var(--border);
+    border-radius:var(--rsm); overflow:hidden; max-height:210px; overflow-y:auto; display:none;
+    position:relative; z-index:50;
+  }
+  .search-results.open { display:block; }
+  .sr-item {
+    padding:12px 16px; font-size:15px; cursor:pointer;
+    border-bottom:1px solid var(--border);
+    display:flex; align-items:center; gap:10px; transition:background .1s;
+  }
+  .sr-item:last-child { border-bottom:none; }
+  .sr-item:active { background:var(--bg3); }
+
+  /* ── SELECTED COUNTRIES ── */
+  .sel-countries {
+    display:flex; flex-wrap:wrap; gap:8px;
+    padding:8px 16px; min-height:52px; align-items:center;
+    background:var(--bg);
+  }
+  .ctag {
+    display:flex; align-items:center; gap:6px;
+    padding:7px 10px 7px 12px; border-radius:20px;
+    font-size:13px; font-weight:600; cursor:pointer;
+    border:1px solid transparent; transition:opacity .15s;
+  }
+  .ctag:active { opacity:.7; }
+  .empty-hint { font-size:13px; color:var(--text3); font-style:italic; }
+
+  /* ── REFRESH ── */
+  .refresh-row {
+    display:flex; align-items:center; justify-content:flex-end;
+    padding:6px 16px 0; gap:8px;
+    background:var(--bg);
+  }
+  .refresh-btn {
+    display:flex; align-items:center; gap:6px;
+    padding:7px 14px; background:transparent;
+    border:1px solid var(--border); border-radius:20px;
+    color:var(--text2); font-size:12px; font-weight:500; cursor:pointer;
+  }
+  .refresh-btn:active { background:var(--bg3); }
+  .last-upd { font-size:11px; color:var(--text3); }
+
+  /* ── CHART CARD ── */
+  .chart-card {
+    margin:10px 16px 0;
+    background:var(--card); border:1px solid var(--border);
+    border-radius:var(--r); padding:16px;
+  }
+  .chart-wrap {
+    position:relative; width:100%; height:300px;
+    background:var(--card);
+  }
+  .chart-wrap canvas { position:absolute; top:0; left:0; width:100% !important; height:100% !important; }
+  .chart-hint { font-size:11px; color:var(--text3); text-align:center; margin-top:10px; }
+
+  .chart-loading {
+    display:none; flex-direction:column;
+    align-items:center; justify-content:center;
+    height:300px; gap:12px; color:var(--text2); font-size:14px;
+  }
+  .spinner {
+    width:28px; height:28px;
+    border:2px solid var(--border); border-top-color:var(--cyan);
+    border-radius:50%; animation:spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform:rotate(360deg); } }
+
+  .chart-empty {
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    height:300px; color:var(--text3); font-size:14px; gap:10px; text-align:center;
+  }
+  .chart-empty .ei { font-size:36px; opacity:.3; }
+
+  /* ── DRILL ── */
+  .drill-info {
+    margin:10px 16px 0; background:var(--card);
+    border:1px solid var(--border); border-radius:var(--r); padding:16px;
+  }
+  .d-country { font-size:20px; font-weight:700; color:var(--cyan); }
+  .d-ind     { font-size:13px; color:var(--text2); margin-top:2px; }
+  .d-val     { font-size:30px; font-weight:700; color:var(--green); margin-top:10px; }
+  .d-year    { font-size:12px; color:var(--text3); margin-top:2px; }
+
+  .add-btn {
+    margin:10px 16px 0; padding:12px 16px;
+    background:var(--cyan-dim); border:1px dashed rgba(77,217,232,.35);
+    border-radius:var(--rsm); color:var(--cyan);
+    font-size:14px; font-weight:600; text-align:center; cursor:pointer;
+  }
+  .add-btn:active { opacity:.7; }
+
+  .cpicker {
+    margin:8px 16px 0; background:var(--card2);
+    border:1px solid var(--border); border-radius:var(--rsm);
+    padding:12px; display:none;
+  }
+  .cpicker.open { display:block; }
+  .cpicker-title { font-size:11px; color:var(--text3); font-weight:700; letter-spacing:.8px; text-transform:uppercase; margin-bottom:10px; }
+  .cpicker-chips { display:flex; flex-wrap:wrap; gap:6px; }
+  .cchip {
+    padding:7px 13px; border-radius:16px;
+    border:1px solid var(--border); background:var(--bg3);
+    color:var(--text2); font-size:13px; cursor:pointer; transition:all .15s;
+  }
+  .cchip.sel { background:var(--cyan-dim); border-color:var(--cyan); color:var(--cyan); }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <button class="nav-btn hidden" id="backBtn" onclick="goBack()">←</button>
+  <div class="nav-center">
+    <span style="font-size:20px">🌍</span>
+    <span class="nav-title" id="navTitle">WorldCompare</span>
+  </div>
+  <button class="nav-btn" onclick="goHome()">⌂</button>
+</nav>
+
+<!-- COMPARE VIEW -->
+<div class="view active" id="vCompare">
+  <div class="slabel">Indicador</div>
+  <div class="ind-card">
+    <div class="area-tabs" id="areaTabs"></div>
+    <div class="ind-list" id="indList"></div>
+  </div>
+
+  <div class="slabel">
+    Países <span id="cCount" style="color:var(--cyan)">(0/8)</span>
+  </div>
+  <div class="search-wrap">
+    <span class="search-icon">🔍</span>
+    <input class="search-input" id="searchInput" type="text" placeholder="Pesquisar país..."
+      autocomplete="off" autocorrect="off" spellcheck="false"
+      oninput="onSearch()" onfocus="onFocus()" onblur="onBlur()">
+  </div>
+  <div class="search-results" id="searchResults"></div>
+  <div class="sel-countries" id="selCountries">
+    <span class="empty-hint">Escolhe até 8 países para comparar</span>
+  </div>
+
+  <div class="refresh-row">
+    <span class="last-upd" id="lastUpd"></span>
+    <button class="refresh-btn" onclick="refresh()">↻ Atualizar</button>
+  </div>
+
+  <div class="chart-card">
+    <div class="chart-loading" id="cLoading"><div class="spinner"></div><span>A carregar dados...</span></div>
+    <div class="chart-empty" id="cEmpty"><span class="ei">📊</span>Seleciona indicador e países</div>
+    <div class="chart-wrap" id="cWrap" style="display:none"><canvas id="cChart"></canvas></div>
+    <div class="chart-hint" id="cHint" style="display:none">Toca numa barra para ver a evolução histórica</div>
+  </div>
+</div>
+
+<!-- DRILL VIEW -->
+<div class="view" id="vDrill">
+  <div class="drill-info">
+    <div class="d-country" id="dCountry"></div>
+    <div class="d-ind"     id="dInd"></div>
+    <div class="d-val"     id="dVal"></div>
+    <div class="d-year"    id="dYear"></div>
+  </div>
+  <div id="addBtnWrap">
+    <div class="add-btn" onclick="togglePicker()">+ Comparar com outro país</div>
+  </div>
+  <div class="cpicker" id="cpicker">
+    <div class="cpicker-title">Escolher segundo país</div>
+    <div class="cpicker-chips" id="cpChips"></div>
+  </div>
+  <div class="chart-card" style="margin-top:10px">
+    <div class="chart-loading" id="dLoading"><div class="spinner"></div><span>A carregar histórico...</span></div>
+    <div class="chart-wrap" id="dWrap" style="display:none"><canvas id="dChart"></canvas></div>
+  </div>
+</div>
+
+<script>
+// ── AREAS & INDICATORS ──────────────────────────────────────
+const AREAS = [
+  { id:'eco', label:'💰 Economia', inds:[
+    { id:'NY.GDP.MKTP.CD',     name:'PIB',              desc:'Produto Interno Bruto (USD)',         icon:'🏦', fmt:fB },
+    { id:'NY.GDP.MKTP.PP.CD',  name:'PIB (PPP)',         desc:'A paridade de poder de compra',       icon:'⚖️', fmt:fB },
+    { id:'NY.GDP.PCAP.CD',     name:'PIB per capita',   desc:'PIB por habitante (USD)',             icon:'👤', fmt:fK },
+    { id:'NY.GDP.MKTP.KD.ZG',  name:'Crescimento PIB',  desc:'Taxa de crescimento real (%)',        icon:'📈', fmt:fP },
+    { id:'FP.CPI.TOTL.ZG',     name:'Inflação',          desc:'Variação do índice de preços (%)',   icon:'🔥', fmt:fP },
+    { id:'GC.DOD.TOTL.GD.ZS',  name:'Dívida pública',   desc:'Em % do PIB',                        icon:'🏛️', fmt:fP },
+    { id:'NE.EXP.GNFS.ZS',     name:'Exportações',       desc:'Em % do PIB',                        icon:'📦', fmt:fP },
+  ]},
+  { id:'lab', label:'👷 Trabalho', inds:[
+    { id:'SL.UEM.TOTL.ZS',     name:'Desemprego',        desc:'% da força de trabalho',              icon:'📉', fmt:fP },
+    { id:'SL.UEM.1524.ZS',     name:'Desemprego jovem',  desc:'15-24 anos (%)',                      icon:'👦', fmt:fP },
+    { id:'SL.TLF.CACT.ZS',     name:'Taxa de atividade', desc:'% da pop. em idade ativa',            icon:'💼', fmt:fP },
+    { id:'NY.GNP.PCAP.CD',     name:'RNB per capita',    desc:'Rendimento Nac. Bruto / habitante',  icon:'💵', fmt:fK },
+  ]},
+  { id:'dem', label:'👥 Demografia', inds:[
+    { id:'SP.POP.TOTL',        name:'População',          desc:'Número total de habitantes',          icon:'👥', fmt:fM },
+    { id:'SP.POP.GROW',        name:'Crescimento pop.',   desc:'Taxa de crescimento anual (%)',       icon:'📊', fmt:fP },
+    { id:'SP.URB.TOTL.IN.ZS',  name:'Pop. urbana',        desc:'% da população total',               icon:'🏙️', fmt:fP },
+    { id:'SP.DYN.TFRT.IN',     name:'Fertilidade',        desc:'Filhos por mulher',                  icon:'👶', fmt:fD },
+    { id:'SM.POP.NETM',        name:'Migração líquida',   desc:'Entradas menos saídas',              icon:'✈️', fmt:fM },
+  ]},
+  { id:'soc', label:'❤️ Social', inds:[
+    { id:'SP.DYN.LE00.IN',     name:'Esperança de vida',  desc:'Anos à nascença',                    icon:'🫀', fmt:fD },
+    { id:'SP.DYN.IMRT.IN',     name:'Mort. infantil',     desc:'Por 1000 nados vivos',               icon:'🍼', fmt:fD },
+    { id:'SE.ADT.LITR.ZS',     name:'Literacia',          desc:'% adultos que sabem ler/escrever',   icon:'📚', fmt:fP },
+    { id:'SE.XPD.TOTL.GD.ZS',  name:'Despesa educação',   desc:'% do PIB',                           icon:'🎓', fmt:fP },
+    { id:'SH.XPD.CHEX.GD.ZS',  name:'Despesa saúde',      desc:'% do PIB',                           icon:'🏥', fmt:fP },
+    { id:'SI.POV.GINI',        name:'Índice Gini',        desc:'Desigualdade (0=igual, 100=máx)',    icon:'⚖️', fmt:fD },
+  ]},
+  { id:'env', label:'⚡ Energia', inds:[
+    { id:'EG.ELC.ACCS.ZS',     name:'Acesso eletricidade',desc:'% pop. com acesso',                  icon:'💡', fmt:fP },
+    { id:'EG.FEC.RNEW.ZS',     name:'Renováveis',         desc:'% do consumo final de energia',      icon:'🌱', fmt:fP },
+    { id:'EN.ATM.CO2E.PC',     name:'CO₂ per capita',     desc:'Toneladas por habitante',            icon:'🌫️', fmt:fD },
+  ]},
+  { id:'tec', label:'💻 Tecnologia', inds:[
+    { id:'IT.NET.USER.ZS',     name:'Internet',            desc:'% da população',                    icon:'🌐', fmt:fP },
+    { id:'IT.CEL.SETS.P2',     name:'Telemóveis',          desc:'Por 100 habitantes',                icon:'📱', fmt:fD },
+    { id:'GB.XPD.RSDV.GD.ZS',  name:'Invest. I&D',         desc:'% do PIB',                          icon:'🔬', fmt:fP },
+  ]},
+];
+
+// ── FORMAT ──────────────────────────────────────────────────
+function fB(v) {
+  if (v==null) return 'N/D';
+  const a=Math.abs(v);
+  if(a>=1e12) return '$'+(v/1e12).toFixed(2)+' Tn';
+  if(a>=1e9)  return '$'+(v/1e9).toFixed(1)+' Bn';
+  if(a>=1e6)  return '$'+(v/1e6).toFixed(0)+' M';
+  return '$'+v.toFixed(0);
+}
+function fK(v) { return v==null?'N/D':'$'+Math.round(v).toLocaleString('pt-PT'); }
+function fM(v) {
+  if(v==null) return 'N/D';
+  const a=Math.abs(v);
+  if(a>=1e9) return (v/1e9).toFixed(2)+' Bn';
+  if(a>=1e6) return (v/1e6).toFixed(1)+' M';
+  if(a>=1e3) return (v/1e3).toFixed(0)+' K';
+  return v.toFixed(0);
+}
+function fP(v) { return v==null?'N/D':v.toFixed(1)+' %'; }
+function fD(v) { return v==null?'N/D':v.toFixed(1); }
+
+// ── PALETTE ─────────────────────────────────────────────────
+const PAL=['#4dd9e8','#34c759','#f5c842','#5b9cf6','#ff7070','#c07aff','#ff9f45','#ff70c0'];
+
+// ── STATE ────────────────────────────────────────────────────
+const WB='https://api.worldbank.org/v2';
+let area  = AREAS[0];
+let ind   = AREAS[0].inds[0];
+let ctrs  = [];            // selected countries
+let cResults = [];         // latest values cache for drill
+let cChart=null, dChart=null;
+let dC1=null, dC2=null;   // drill countries
+let view='compare';
+let cache={}, stimer=null;
+
+// ── INIT ─────────────────────────────────────────────────────
+function init() {
+  // Kill Chart.js built-in white-canvas plugin
+  try {
+    const bgP = Chart.registry.plugins.get('backgroundColor');
+    if (bgP) Chart.unregister(bgP);
+  } catch(e){}
+  renderAreas(); renderInds();
+  [
+    {code:'PRT',name:'Portugal',flag:'🇵🇹'},
+    {code:'ESP',name:'Espanha', flag:'🇪🇸'},
+    {code:'DEU',name:'Alemanha',flag:'🇩🇪'},
+    {code:'FRA',name:'França',  flag:'🇫🇷'},
+  ].forEach(c=>addC(c,false));
+  renderCTags(); updCount(); loadCompare();
+}
+
+// ── AREAS ────────────────────────────────────────────────────
+function renderAreas(){
+  document.getElementById('areaTabs').innerHTML=
+    AREAS.map(a=>`<div class="area-tab${a===area?' active':''}" onclick="selArea('${a.id}')">${a.label}</div>`).join('');
+}
+function renderInds(){
+  document.getElementById('indList').innerHTML=
+    area.inds.map(i=>`
+      <div class="ind-item${i===ind?' sel':''}" onclick="selInd('${i.id}')">
+        <div class="ind-left">
+          <span class="ind-icon">${i.icon}</span>
+          <div><div class="ind-name">${i.name}</div><div class="ind-desc">${i.desc}</div></div>
+        </div>
+        ${i===ind?'<span class="ind-check">✓</span>':''}
+      </div>`).join('');
+}
+function selArea(id){
+  area=AREAS.find(a=>a.id===id);
+  renderAreas(); renderInds();
+}
+function selInd(id){
+  for(const a of AREAS){ const i=a.inds.find(x=>x.id===id); if(i){ind=i;break;} }
+  renderInds();
+  if(ctrs.length) loadCompare();
+}
+
+// ── API ──────────────────────────────────────────────────────
+// IMPORTANT: URLSearchParams encodes ':' as '%3A' which breaks WB date ranges.
+// Build URLs manually to keep literal colons and avoid encoding issues.
+async function wbFetch(fullUrl){
+  if(cache[fullUrl]) return cache[fullUrl];
+  const r = await fetch(fullUrl);
+  if(!r.ok) throw new Error('HTTP '+r.status);
+  const j = await r.json();
+  // WB returns [{metadata}, [rows]] or [{metadata}, null] when no data
+  const rows = (Array.isArray(j) && Array.isArray(j[1])) ? j[1] : [];
+  cache[fullUrl] = rows;
+  return rows;
+}
+
+async function getLatest(code, indId){
+  try{
+    const url = `${WB}/country/${code}/indicator/${indId}?format=json&mrv=5`;
+    const rows = await wbFetch(url);
+    const v = rows.find(r => r.value != null);
+    return v ? {value: v.value, year: v.date} : {value: null, year: null};
+  } catch(e){
+    console.warn('getLatest failed', code, indId, e.message);
+    return {value: null, year: null};
+  }
+}
+
+async function getSeries(code, indId){
+  try{
+    const url = `${WB}/country/${code}/indicator/${indId}?format=json&date=2005:2025&per_page=30`;
+    const rows = await wbFetch(url);
+    return rows
+      .filter(r => r.value != null)
+      .map(r => ({y: parseInt(r.date), v: r.value}))
+      .sort((a,b) => a.y - b.y);
+  } catch(e){
+    console.warn('getSeries failed', code, indId, e.message);
+    return [];
+  }
+}
+
+async function searchC(q){
+  try{
+    const url = `${WB}/country?format=json&per_page=300`;
+    const rows = await wbFetch(url);
+    const ql = q.toLowerCase();
+    return rows
+      .filter(c => c.region && c.region.id !== 'NA' && c.name.toLowerCase().includes(ql))
+      .slice(0, 12)
+      .map(c => ({code: c.id, name: c.name, flag: flag(c.id)}));
+  } catch(e){
+    return [];
+  }
+}
+
+// ── SEARCH UI ────────────────────────────────────────────────
+function onSearch(){
+  clearTimeout(stimer);
+  stimer=setTimeout(async()=>{
+    const q=document.getElementById('searchInput').value.trim();
+    if(q.length<2){closeSearch();return;}
+    try{ renderSR(await searchC(q)); }catch{closeSearch();}
+  },300);
+}
+function onFocus(){ if(document.getElementById('searchInput').value.trim().length>=2) document.getElementById('searchResults').classList.add('open'); }
+function onBlur(){ setTimeout(closeSearch,200); }
+function closeSearch(){ document.getElementById('searchResults').classList.remove('open'); }
+function renderSR(list){
+  const el=document.getElementById('searchResults');
+  if(!list.length){el.classList.remove('open');return;}
+  el.innerHTML=list.map(c=>`<div class="sr-item" onmousedown="addC({code:'${c.code}',name:'${c.name.replace(/'/g,"\\'")}',flag:'${c.flag}'})"><span>${c.flag}</span><span>${c.name}</span></div>`).join('');
+  el.classList.add('open');
+}
+
+// ── COUNTRIES ────────────────────────────────────────────────
+function addC(c,doLoad=true){
+  if(ctrs.length>=8||ctrs.find(x=>x.code===c.code)) return;
+  ctrs.push(c);
+  document.getElementById('searchInput').value=''; closeSearch();
+  if(doLoad){renderCTags();updCount();loadCompare();}
+}
+function removeC(code){
+  ctrs=ctrs.filter(c=>c.code!==code);
+  renderCTags();updCount();
+  if(ctrs.length) loadCompare(); else showEmpty();
+}
+function renderCTags(){
+  const el=document.getElementById('selCountries');
+  if(!ctrs.length){el.innerHTML='<span class="empty-hint">Escolhe até 8 países para comparar</span>';return;}
+  el.innerHTML=ctrs.map((c,i)=>{
+    const col=PAL[i%PAL.length];
+    return `<div class="ctag" style="background:${col}18;border-color:${col};color:${col}" onclick="removeC('${c.code}')">${c.flag} ${c.name} <span style="opacity:.5">✕</span></div>`;
+  }).join('');
+}
+function updCount(){ document.getElementById('cCount').textContent=`(${ctrs.length}/8)`; }
+
+// ── COMPARE CHART ────────────────────────────────────────────
+function showEmpty(){
+  document.getElementById('cLoading').style.display='none';
+  document.getElementById('cEmpty').style.display='flex';
+  document.getElementById('cWrap').style.display='none';
+  document.getElementById('cHint').style.display='none';
+}
+async function loadCompare(){
+  document.getElementById('cLoading').style.display='flex';
+  document.getElementById('cEmpty').style.display='none';
+  document.getElementById('cWrap').style.display='none';
+  document.getElementById('cHint').style.display='none';
+  try{
+    cResults=await Promise.all(ctrs.map(c=>getLatest(c.code,ind.id)));
+    document.getElementById('lastUpd').textContent='Atualizado: '+new Date().toLocaleTimeString('pt-PT',{hour:'2-digit',minute:'2-digit'});
+    drawCompare();
+    document.getElementById('cLoading').style.display='none';
+    document.getElementById('cWrap').style.display='block';
+    document.getElementById('cHint').style.display='block';
+  }catch(e){
+    document.getElementById('cLoading').innerHTML='<span style="color:var(--red)">Erro ao carregar dados. Verifica a ligação.</span>';
+  }
+}
+function drawCompare(){
+  const canvas=document.getElementById('cChart');
+  if(cChart){cChart.destroy();cChart=null;}
+  Chart.defaults.color='#7a8fa8';
+  Chart.defaults.font.family="-apple-system,BlinkMacSystemFont,'SF Pro Display',sans-serif";
+  cChart=new Chart(canvas.getContext('2d'),{
+    type:'bar',
+    data:{
+      labels:ctrs.map(c=>c.flag+' '+c.name),
+      datasets:[{
+        data:cResults.map(r=>r.value ?? 0),
+        backgroundColor:ctrs.map((_,i)=>hexAlpha(PAL[i%PAL.length],0.16)),
+        borderColor:ctrs.map((_,i)=>PAL[i%PAL.length]),
+        borderWidth:2, borderRadius:8, borderSkipped:false,
+      }]
+    },
+    options:{
+      indexAxis:'y', responsive:true, maintainAspectRatio:false, animation:{duration:400},
+      plugins:{
+        legend:{display:false},
+        tooltip:{
+          callbacks:{label:c=>'  '+ind.fmt(c.raw)},
+          backgroundColor:'#1a2332', borderColor:'rgba(77,217,232,.2)', borderWidth:1,
+          titleColor:'#e8edf4', bodyColor:'#4dd9e8', padding:12, cornerRadius:10,
+        }
+      },
+      scales:{
+        x:{grid:{color:'rgba(255,255,255,.04)'},ticks:{callback:v=>ind.fmt(v),maxTicksLimit:5,font:{size:10}}},
+        y:{grid:{display:false},ticks:{font:{size:12}}}
+      },
+      onClick:(e,els)=>{ if(els.length) openDrill(ctrs[els[0].index],cResults[els[0].index]); }
+    }
+  });
+}
+async function refresh(){ cache={}; if(ctrs.length) loadCompare(); if(view==='drill'&&dC1) loadDrill(); }
+
+// ── DRILL ────────────────────────────────────────────────────
+async function openDrill(c,latest){
+  dC1=c; dC2=null; view='drill';
+  document.getElementById('vCompare').classList.remove('active');
+  document.getElementById('vDrill').classList.add('active');
+  document.getElementById('backBtn').classList.remove('hidden');
+  document.getElementById('navTitle').textContent=c.name;
+  document.getElementById('dCountry').textContent=c.flag+' '+c.name;
+  document.getElementById('dInd').textContent=ind.name;
+  document.getElementById('dVal').textContent=ind.fmt(latest.value);
+  document.getElementById('dYear').textContent=latest.year?`Último dado: ${latest.year}`:'';
+  const others=ctrs.filter(x=>x.code!==c.code);
+  document.getElementById('addBtnWrap').style.display=others.length?'block':'none';
+  document.getElementById('cpicker').classList.remove('open');
+  renderChips();
+  await loadDrill();
+}
+function renderChips(){
+  document.getElementById('cpChips').innerHTML=
+    ctrs.filter(c=>c.code!==dC1.code).map(c=>
+      `<div class="cchip${dC2?.code===c.code?' sel':''}" onclick="selC2('${c.code}')">${c.flag} ${c.name}</div>`
+    ).join('');
+}
+function togglePicker(){ document.getElementById('cpicker').classList.toggle('open'); }
+async function selC2(code){
+  const c=ctrs.find(x=>x.code===code);
+  dC2=(dC2?.code===code)?null:c;
+  renderChips(); document.getElementById('cpicker').classList.remove('open');
+  await loadDrill();
+}
+async function loadDrill(){
+  document.getElementById('dLoading').style.display='flex';
+  document.getElementById('dWrap').style.display='none';
+  try{
+    const [s1,s2]=await Promise.all([
+      getSeries(dC1.code,ind.id),
+      dC2?getSeries(dC2.code,ind.id):Promise.resolve(null)
+    ]);
+    drawDrill(s1,s2);
+    document.getElementById('dLoading').style.display='none';
+    document.getElementById('dWrap').style.display='block';
+  }catch(e){
+    document.getElementById('dLoading').innerHTML='<span style="color:var(--red)">Erro ao carregar histórico.</span>';
+  }
+}
+function drawDrill(s1,s2){
+  const canvas=document.getElementById('dChart');
+  if(dChart){dChart.destroy();dChart=null;}
+  const i1=ctrs.findIndex(c=>c.code===dC1.code);
+  const col1=PAL[i1>=0?i1%PAL.length:0];
+  let labels=s1.map(d=>d.y);
+  const ds=[{
+    label:dC1.flag+' '+dC1.name,
+    data:s1.map(d=>d.v),
+    borderColor:col1, backgroundColor:hexAlpha(col1,0.12),
+    borderWidth:2.5, pointRadius:3, pointHoverRadius:6,
+    fill:!s2, tension:0.35, spanGaps:true,
+  }];
+  if(s2&&dC2){
+    const i2=ctrs.findIndex(c=>c.code===dC2.code);
+    const col2=PAL[i2>=0?i2%PAL.length:1];
+    const allY=[...new Set([...s1.map(d=>d.y),...s2.map(d=>d.y)])].sort((a,b)=>a-b);
+    const m1=Object.fromEntries(s1.map(d=>[d.y,d.v]));
+    const m2=Object.fromEntries(s2.map(d=>[d.y,d.v]));
+    labels=allY;
+    ds[0].data=allY.map(y=>m1[y]??null);
+    ds.push({
+      label:dC2.flag+' '+dC2.name,
+      data:allY.map(y=>m2[y]??null),
+      borderColor:col2, backgroundColor:hexAlpha(col2,0.12),
+      borderWidth:2.5, pointRadius:3, pointHoverRadius:6,
+      fill:false, tension:0.35, spanGaps:true,
+    });
+  }
+  dChart=new Chart(canvas.getContext('2d'),{
+    type:'line',
+    data:{labels,datasets:ds},
+    options:{
+      responsive:true, maintainAspectRatio:false, animation:{duration:400},
+      interaction:{mode:'index',intersect:false},
+      plugins:{
+        legend:{display:!!s2,labels:{color:'#7a8fa8',font:{size:12},boxWidth:20,padding:16}},
+        tooltip:{
+          callbacks:{label:c=>'  '+c.dataset.label+': '+ind.fmt(c.raw)},
+          backgroundColor:'#1a2332', borderColor:'rgba(77,217,232,.2)', borderWidth:1,
+          titleColor:'#e8edf4', bodyColor:'#4dd9e8', padding:12, cornerRadius:10,
+        }
+      },
+      scales:{
+        x:{grid:{color:'rgba(255,255,255,.04)'},ticks:{maxTicksLimit:8,font:{size:10}}},
+        y:{grid:{color:'rgba(255,255,255,.06)'},ticks:{callback:v=>ind.fmt(v),maxTicksLimit:6,font:{size:10}}}
+      }
+    }
+  });
+}
+
+// ── NAV ──────────────────────────────────────────────────────
+function goBack(){
+  view='compare'; dC1=null; dC2=null;
+  document.getElementById('vDrill').classList.remove('active');
+  document.getElementById('vCompare').classList.add('active');
+  document.getElementById('backBtn').classList.add('hidden');
+  document.getElementById('navTitle').textContent='WorldCompare';
+}
+function goHome(){
+  if(view==='drill') goBack();
+  ctrs=[]; ind=AREAS[0].inds[0]; area=AREAS[0]; cache={}; cResults=[];
+  renderAreas(); renderInds(); renderCTags(); updCount(); showEmpty();
+  document.getElementById('lastUpd').textContent='';
+}
+
+// ── FLAGS ────────────────────────────────────────────────────
+function flag(code){
+  const m={'AFG':'🇦🇫','ALB':'🇦🇱','DZA':'🇩🇿','AND':'🇦🇩','AGO':'🇦🇴','ARG':'🇦🇷','ARM':'🇦🇲','AUS':'🇦🇺','AUT':'🇦🇹','AZE':'🇦🇿','BHS':'🇧🇸','BHR':'🇧🇭','BGD':'🇧🇩','BLR':'🇧🇾','BEL':'🇧🇪','BLZ':'🇧🇿','BEN':'🇧🇯','BTN':'🇧🇹','BOL':'🇧🇴','BIH':'🇧🇦','BWA':'🇧🇼','BRA':'🇧🇷','BRN':'🇧🇳','BGR':'🇧🇬','BFA':'🇧🇫','BDI':'🇧🇮','CPV':'🇨🇻','KHM':'🇰🇭','CMR':'🇨🇲','CAN':'🇨🇦','CAF':'🇨🇫','TCD':'🇹🇩','CHL':'🇨🇱','CHN':'🇨🇳','COL':'🇨🇴','COM':'🇰🇲','COD':'🇨🇩','COG':'🇨🇬','CRI':'🇨🇷','CIV':'🇨🇮','HRV':'🇭🇷','CUB':'🇨🇺','CYP':'🇨🇾','CZE':'🇨🇿','DNK':'🇩🇰','DJI':'🇩🇯','DOM':'🇩🇴','ECU':'🇪🇨','EGY':'🇪🇬','SLV':'🇸🇻','GNQ':'🇬🇶','ERI':'🇪🇷','EST':'🇪🇪','SWZ':'🇸🇿','ETH':'🇪🇹','FJI':'🇫🇯','FIN':'🇫🇮','FRA':'🇫🇷','GAB':'🇬🇦','GMB':'🇬🇲','GEO':'🇬🇪','DEU':'🇩🇪','GHA':'🇬🇭','GRC':'🇬🇷','GTM':'🇬🇹','GIN':'🇬🇳','GNB':'🇬🇼','GUY':'🇬🇾','HTI':'🇭🇹','HND':'🇭🇳','HUN':'🇭🇺','ISL':'🇮🇸','IND':'🇮🇳','IDN':'🇮🇩','IRN':'🇮🇷','IRQ':'🇮🇶','IRL':'🇮🇪','ISR':'🇮🇱','ITA':'🇮🇹','JAM':'🇯🇲','JPN':'🇯🇵','JOR':'🇯🇴','KAZ':'🇰🇿','KEN':'🇰🇪','PRK':'🇰🇵','KOR':'🇰🇷','KWT':'🇰🇼','KGZ':'🇰🇬','LAO':'🇱🇦','LVA':'🇱🇻','LBN':'🇱🇧','LSO':'🇱🇸','LBR':'🇱🇷','LBY':'🇱🇾','LIE':'🇱🇮','LTU':'🇱🇹','LUX':'🇱🇺','MDG':'🇲🇬','MWI':'🇲🇼','MYS':'🇲🇾','MDV':'🇲🇻','MLI':'🇲🇱','MLT':'🇲🇹','MRT':'🇲🇷','MUS':'🇲🇺','MEX':'🇲🇽','MDA':'🇲🇩','MNG':'🇲🇳','MNE':'🇲🇪','MAR':'🇲🇦','MOZ':'🇲🇿','MMR':'🇲🇲','NAM':'🇳🇦','NPL':'🇳🇵','NLD':'🇳🇱','NZL':'🇳🇿','NIC':'🇳🇮','NER':'🇳🇪','NGA':'🇳🇬','MKD':'🇲🇰','NOR':'🇳🇴','OMN':'🇴🇲','PAK':'🇵🇰','PAN':'🇵🇦','PNG':'🇵🇬','PRY':'🇵🇾','PER':'🇵🇪','PHL':'🇵🇭','POL':'🇵🇱','PRT':'🇵🇹','QAT':'🇶🇦','ROU':'🇷🇴','RUS':'🇷🇺','RWA':'🇷🇼','SAU':'🇸🇦','SEN':'🇸🇳','SRB':'🇷🇸','SLE':'🇸🇱','SGP':'🇸🇬','SVK':'🇸🇰','SVN':'🇸🇮','SOM':'🇸🇴','ZAF':'🇿🇦','SSD':'🇸🇸','ESP':'🇪🇸','LKA':'🇱🇰','SDN':'🇸🇩','SWE':'🇸🇪','CHE':'🇨🇭','SYR':'🇸🇾','TJK':'🇹🇯','TZA':'🇹🇿','THA':'🇹🇭','TLS':'🇹🇱','TGO':'🇹🇬','TTO':'🇹🇹','TUN':'🇹🇳','TUR':'🇹🇷','TKM':'🇹🇲','UGA':'🇺🇬','UKR':'🇺🇦','ARE':'🇦🇪','GBR':'🇬🇧','USA':'🇺🇸','URY':'🇺🇾','UZB':'🇺🇿','VEN':'🇻🇪','VNM':'🇻🇳','YEM':'🇾🇪','ZMB':'🇿🇲','ZWE':'🇿🇼'};
+  return m[code]||'🏳️';
+}
+
+function hexAlpha(hex,a){
+  const r=parseInt(hex.slice(1,3),16);
+  const g=parseInt(hex.slice(3,5),16);
+  const b=parseInt(hex.slice(5,7),16);
+  return `rgba(${r},${g},${b},${a})`;
+}
+init();
+</script>
+</body>
+</html>
