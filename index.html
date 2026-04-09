@@ -210,31 +210,6 @@
   }
   .d-country { font-size:20px; font-weight:700; color:var(--cyan); }
   .d-ind     { font-size:13px; color:var(--text2); margin-top:2px; }
-  .d-val     { font-size:30px; font-weight:700; color:var(--green); margin-top:10px; }
-  .d-year    { font-size:12px; color:var(--text3); margin-top:2px; }
-
-  .add-btn {
-    margin:10px 16px 0; padding:12px 16px;
-    background:var(--cyan-dim); border:1px dashed rgba(77,217,232,.35);
-    border-radius:var(--rsm); color:var(--cyan);
-    font-size:14px; font-weight:600; text-align:center; cursor:pointer;
-  }
-  .add-btn:active { opacity:.7; }
-
-  .cpicker {
-    margin:8px 16px 0; background:var(--card2);
-    border:1px solid var(--border); border-radius:var(--rsm);
-    padding:12px; display:none;
-  }
-  .cpicker.open { display:block; }
-  .cpicker-title { font-size:11px; color:var(--text3); font-weight:700; letter-spacing:.8px; text-transform:uppercase; margin-bottom:10px; }
-  .cpicker-chips { display:flex; flex-wrap:wrap; gap:6px; }
-  .cchip {
-    padding:7px 13px; border-radius:16px;
-    border:1px solid var(--border); background:var(--bg3);
-    color:var(--text2); font-size:13px; cursor:pointer; transition:all .15s;
-  }
-  .cchip.sel { background:var(--cyan-dim); border-color:var(--cyan); color:var(--cyan); }
 </style>
 </head>
 <body>
@@ -288,17 +263,8 @@
 <!-- DRILL VIEW -->
 <div class="view" id="vDrill">
   <div class="drill-info">
-    <div class="d-country" id="dCountry"></div>
-    <div class="d-ind"     id="dInd"></div>
-    <div class="d-val"     id="dVal"></div>
-    <div class="d-year"    id="dYear"></div>
-  </div>
-  <div id="addBtnWrap">
-    <div class="add-btn" onclick="togglePicker()">+ Comparar com outro país</div>
-  </div>
-  <div class="cpicker" id="cpicker">
-    <div class="cpicker-title">Escolher segundo país</div>
-    <div class="cpicker-chips" id="cpChips"></div>
+    <div class="d-country" id="dTitle"></div>
+    <div class="d-ind" id="dSubtitle"></div>
   </div>
   <div class="chart-card" style="margin-top:10px">
     <div class="chart-loading" id="dLoading"><div class="spinner"></div><span>A carregar histórico...</span></div>
@@ -381,7 +347,6 @@ let ind   = AREAS[0].inds[0];
 let ctrs  = [];            // selected countries
 let cResults = [];         // latest values cache for drill
 let cChart=null, dChart=null;
-let dC1=null, dC2=null;   // drill countries
 let view='compare';
 let stimer=null;
 
@@ -645,96 +610,93 @@ function exportData() {
 }
 
 // ── DRILL ────────────────────────────────────────────────────
-async function openDrill(c,latest){
-  dC1=c; dC2=null; view='drill';
+function openDrill() {
+  view = 'drill';
   document.getElementById('vCompare').classList.remove('active');
   document.getElementById('vDrill').classList.add('active');
   document.getElementById('backBtn').classList.remove('hidden');
-  document.getElementById('navTitle').textContent=c.name;
-  document.getElementById('dCountry').textContent=c.flag+' '+c.name;
-  document.getElementById('dInd').textContent=ind.name;
-  document.getElementById('dVal').textContent=ind.fmt(latest.value);
-  document.getElementById('dYear').textContent=latest.year?`Último dado: ${latest.year}`:'';
-  const others=ctrs.filter(x=>x.code!==c.code);
-  document.getElementById('addBtnWrap').style.display=others.length?'block':'none';
-  document.getElementById('cpicker').classList.remove('open');
-  renderChips();
-  await loadDrill();
+  document.getElementById('navTitle').textContent = ind.name + ' — Evolução';
+  document.getElementById('dTitle').textContent = ind.icon + ' ' + ind.name + ' — Evolução';
+  document.getElementById('dSubtitle').textContent = ctrs.map(c => c.flag).join(' ') + ' · ' + ctrs.length + ' países';
+  loadDrill();
 }
-function renderChips(){
-  document.getElementById('cpChips').innerHTML=
-    ctrs.filter(c=>c.code!==dC1.code).map(c=>
-      `<div class="cchip${dC2?.code===c.code?' sel':''}" onclick="selC2('${c.code}')">${c.flag} ${c.name}</div>`
-    ).join('');
-}
-function togglePicker(){ document.getElementById('cpicker').classList.toggle('open'); }
-async function selC2(code){
-  const c=ctrs.find(x=>x.code===code);
-  dC2=(dC2?.code===code)?null:c;
-  renderChips(); document.getElementById('cpicker').classList.remove('open');
-  await loadDrill();
-}
-async function loadDrill(){
-  document.getElementById('dLoading').style.display='flex';
-  document.getElementById('dWrap').style.display='none';
-  try{
-    const [s1,s2]=await Promise.all([
-      getSeries(dC1.code,ind.id),
-      dC2?getSeries(dC2.code,ind.id):Promise.resolve(null)
-    ]);
-    drawDrill(s1,s2);
-    document.getElementById('dLoading').style.display='none';
-    document.getElementById('dWrap').style.display='block';
-  }catch(e){
-    document.getElementById('dLoading').innerHTML='<span style="color:var(--red)">Erro ao carregar histórico.</span>';
+function loadDrill() {
+  document.getElementById('dLoading').style.display = 'flex';
+  document.getElementById('dWrap').style.display = 'none';
+  const seriesMap = {};
+  for (const c of ctrs) {
+    seriesMap[c.code] = getSeries(c.code, ind.id);
   }
+  drawDrill(seriesMap);
+  document.getElementById('dLoading').style.display = 'none';
+  document.getElementById('dWrap').style.display = 'block';
 }
-function drawDrill(s1,s2){
-  const canvas=document.getElementById('dChart');
-  if(dChart){dChart.destroy();dChart=null;}
-  const i1=ctrs.findIndex(c=>c.code===dC1.code);
-  const col1=PAL[i1>=0?i1%PAL.length:0];
-  let labels=s1.map(d=>d.y);
-  const ds=[{
-    label:dC1.flag+' '+dC1.name,
-    data:s1.map(d=>d.v),
-    borderColor:col1, backgroundColor:hexAlpha(col1,0.12),
-    borderWidth:2.5, pointRadius:3, pointHoverRadius:6,
-    fill:!s2, tension:0.35, spanGaps:true,
-  }];
-  if(s2&&dC2){
-    const i2=ctrs.findIndex(c=>c.code===dC2.code);
-    const col2=PAL[i2>=0?i2%PAL.length:1];
-    const allY=[...new Set([...s1.map(d=>d.y),...s2.map(d=>d.y)])].sort((a,b)=>a-b);
-    const m1=Object.fromEntries(s1.map(d=>[d.y,d.v]));
-    const m2=Object.fromEntries(s2.map(d=>[d.y,d.v]));
-    labels=allY;
-    ds[0].data=allY.map(y=>m1[y]??null);
-    ds.push({
-      label:dC2.flag+' '+dC2.name,
-      data:allY.map(y=>m2[y]??null),
-      borderColor:col2, backgroundColor:hexAlpha(col2,0.12),
-      borderWidth:2.5, pointRadius:3, pointHoverRadius:6,
-      fill:false, tension:0.35, spanGaps:true,
-    });
+function drawDrill(seriesMap) {
+  const canvas = document.getElementById('dChart');
+  if (dChart) { dChart.destroy(); dChart = null; }
+
+  const allYears = new Set();
+  for (const c of ctrs) {
+    for (const pt of seriesMap[c.code]) allYears.add(pt.y);
   }
-  dChart=new Chart(canvas.getContext('2d'),{
-    type:'line',
-    data:{labels,datasets:ds},
-    options:{
-      responsive:true, maintainAspectRatio:false, animation:{duration:400},
-      interaction:{mode:'index',intersect:false},
-      plugins:{
-        legend:{display:!!s2,labels:{color:'#7a8fa8',font:{size:12},boxWidth:20,padding:16}},
-        tooltip:{
-          callbacks:{label:c=>'  '+c.dataset.label+': '+ind.fmt(c.raw)},
-          backgroundColor:'#1a2332', borderColor:'rgba(77,217,232,.2)', borderWidth:1,
-          titleColor:'#e8edf4', bodyColor:'#4dd9e8', padding:12, cornerRadius:10,
+  const labels = [...allYears].sort((a, b) => a - b);
+
+  const datasets = ctrs.map((c, i) => {
+    const col = PAL[i % PAL.length];
+    const map = Object.fromEntries(seriesMap[c.code].map(d => [d.y, d.v]));
+    const data = labels.map(y => map[y] ?? null);
+    const firstIdx = data.findIndex(v => v != null);
+    const lastIdx = data.length - 1 - [...data].reverse().findIndex(v => v != null);
+    return {
+      label: c.flag + ' ' + c.name,
+      data,
+      borderColor: col,
+      backgroundColor: hexAlpha(col, 0.12),
+      borderWidth: 2.5,
+      pointRadius: 3,
+      pointHoverRadius: 6,
+      fill: false,
+      tension: 0.35,
+      spanGaps: true,
+      _firstIdx: firstIdx,
+      _lastIdx: lastIdx >= 0 ? lastIdx : -1,
+    };
+  });
+
+  dChart = new Chart(canvas.getContext('2d'), {
+    type: 'line',
+    data: { labels, datasets },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: { duration: 400 },
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: {
+          display: true,
+          labels: { color: '#7a8fa8', font: { size: 12 }, boxWidth: 20, padding: 16 }
+        },
+        tooltip: {
+          callbacks: { label: c => '  ' + c.dataset.label + ': ' + ind.fmt(c.raw) },
+          backgroundColor: '#1a2332', borderColor: 'rgba(77,217,232,.2)', borderWidth: 1,
+          titleColor: '#e8edf4', bodyColor: '#4dd9e8', padding: 12, cornerRadius: 10,
+        },
+        datalabels: {
+          display: function(ctx) {
+            const ds = ctx.dataset;
+            return ctx.dataIndex === ds._firstIdx || ctx.dataIndex === ds._lastIdx;
+          },
+          anchor: 'end',
+          align: function(ctx) {
+            return ctx.dataIndex === ctx.dataset._firstIdx ? 'left' : 'right';
+          },
+          color: function(ctx) { return ctx.dataset.borderColor; },
+          font: { weight: 'bold', size: 9 },
+          formatter: function(value) { return ind.fmt(value); },
+          offset: 4,
         }
       },
-      scales:{
-        x:{grid:{color:'rgba(255,255,255,.04)'},ticks:{maxTicksLimit:8,font:{size:10}}},
-        y:{grid:{color:'rgba(255,255,255,.06)'},ticks:{callback:v=>ind.fmt(v),maxTicksLimit:6,font:{size:10}}}
+      scales: {
+        x: { grid: { color: 'rgba(255,255,255,.04)' }, ticks: { maxTicksLimit: 8, font: { size: 10 } } },
+        y: { grid: { color: 'rgba(255,255,255,.06)' }, ticks: { callback: v => ind.fmt(v), maxTicksLimit: 6, font: { size: 10 } } }
       }
     }
   });
@@ -742,7 +704,7 @@ function drawDrill(s1,s2){
 
 // ── NAV ──────────────────────────────────────────────────────
 function goBack(){
-  view='compare'; dC1=null; dC2=null;
+  view='compare';
   document.getElementById('vDrill').classList.remove('active');
   document.getElementById('vCompare').classList.add('active');
   document.getElementById('backBtn').classList.add('hidden');
