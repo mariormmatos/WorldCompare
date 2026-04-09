@@ -9,6 +9,8 @@
 <meta name="mobile-web-app-capable" content="yes">
 <title>WorldCompare</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="data.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
 <style>
   :root {
     --bg:       #0d1117;
@@ -266,6 +268,7 @@
 
   <div class="refresh-row">
     <span class="last-upd" id="lastUpd"></span>
+    <button class="refresh-btn" onclick="exportData()">⬇ Exportar</button>
     <button class="refresh-btn" onclick="refresh()">↻ Atualizar</button>
   </div>
 
@@ -368,7 +371,6 @@ function fD(v) { return v==null?'N/D':v.toFixed(1); }
 const PAL=['#4dd9e8','#34c759','#f5c842','#5b9cf6','#ff7070','#c07aff','#ff9f45','#ff70c0'];
 
 // ── STATE ────────────────────────────────────────────────────
-const WB='https://api.worldbank.org/v2';
 let area  = AREAS[0];
 let ind   = AREAS[0].inds[0];
 let ctrs  = [];            // selected countries
@@ -376,7 +378,7 @@ let cResults = [];         // latest values cache for drill
 let cChart=null, dChart=null;
 let dC1=null, dC2=null;   // drill countries
 let view='compare';
-let cache={}, stimer=null;
+let stimer=null;
 
 // ── INIT ─────────────────────────────────────────────────────
 function init() {
@@ -421,68 +423,35 @@ function selInd(id){
   if(ctrs.length) loadCompare();
 }
 
-// ── API ──────────────────────────────────────────────────────
-// IMPORTANT: URLSearchParams encodes ':' as '%3A' which breaks WB date ranges.
-// Build URLs manually to keep literal colons and avoid encoding issues.
-async function wbFetch(fullUrl){
-  if(cache[fullUrl]) return cache[fullUrl];
-  const r = await fetch(fullUrl);
-  if(!r.ok) throw new Error('HTTP '+r.status);
-  const j = await r.json();
-  // WB returns [{metadata}, [rows]] or [{metadata}, null] when no data
-  const rows = (Array.isArray(j) && Array.isArray(j[1])) ? j[1] : [];
-  cache[fullUrl] = rows;
-  return rows;
+// ── DATA LOOKUP ─────────────────────────────────────────────
+function getLatest(code, indId) {
+  const entry = DATA.countries[code]?.[indId];
+  if (!entry || entry.latest.value == null) return { value: null, year: null };
+  return { value: entry.latest.value, year: entry.latest.year };
 }
 
-async function getLatest(code, indId){
-  try{
-    const url = `${WB}/country/${code}/indicator/${indId}?format=json&mrv=5`;
-    const rows = await wbFetch(url);
-    const v = rows.find(r => r.value != null);
-    return v ? {value: v.value, year: v.date} : {value: null, year: null};
-  } catch(e){
-    console.warn('getLatest failed', code, indId, e.message);
-    return {value: null, year: null};
-  }
+function getSeries(code, indId) {
+  const entry = DATA.countries[code]?.[indId];
+  if (!entry) return [];
+  return entry.series;
 }
 
-async function getSeries(code, indId){
-  try{
-    const url = `${WB}/country/${code}/indicator/${indId}?format=json&date=2005:2025&per_page=30`;
-    const rows = await wbFetch(url);
-    return rows
-      .filter(r => r.value != null)
-      .map(r => ({y: parseInt(r.date), v: r.value}))
-      .sort((a,b) => a.y - b.y);
-  } catch(e){
-    console.warn('getSeries failed', code, indId, e.message);
-    return [];
-  }
-}
-
-async function searchC(q){
-  try{
-    const url = `${WB}/country?format=json&per_page=300`;
-    const rows = await wbFetch(url);
-    const ql = q.toLowerCase();
-    return rows
-      .filter(c => c.region && c.region.id !== 'NA' && c.name.toLowerCase().includes(ql))
-      .slice(0, 12)
-      .map(c => ({code: c.id, name: c.name, flag: flag(c.id)}));
-  } catch(e){
-    return [];
-  }
+function searchC(q) {
+  const ql = q.toLowerCase();
+  return Object.entries(DATA.countries)
+    .filter(([code, c]) => c._name.toLowerCase().includes(ql))
+    .slice(0, 12)
+    .map(([code, c]) => ({ code, name: c._name, flag: flag(code) }));
 }
 
 // ── SEARCH UI ────────────────────────────────────────────────
-function onSearch(){
+function onSearch() {
   clearTimeout(stimer);
-  stimer=setTimeout(async()=>{
-    const q=document.getElementById('searchInput').value.trim();
-    if(q.length<2){closeSearch();return;}
-    try{ renderSR(await searchC(q)); }catch{closeSearch();}
-  },300);
+  stimer = setTimeout(() => {
+    const q = document.getElementById('searchInput').value.trim();
+    if (q.length < 2) { closeSearch(); return; }
+    renderSR(searchC(q));
+  }, 150);
 }
 function onFocus(){ if(document.getElementById('searchInput').value.trim().length>=2) document.getElementById('searchResults').classList.add('open'); }
 function onBlur(){ setTimeout(closeSearch,200); }
@@ -523,21 +492,14 @@ function showEmpty(){
   document.getElementById('cWrap').style.display='none';
   document.getElementById('cHint').style.display='none';
 }
-async function loadCompare(){
-  document.getElementById('cLoading').style.display='flex';
-  document.getElementById('cEmpty').style.display='none';
-  document.getElementById('cWrap').style.display='none';
-  document.getElementById('cHint').style.display='none';
-  try{
-    cResults=await Promise.all(ctrs.map(c=>getLatest(c.code,ind.id)));
-    document.getElementById('lastUpd').textContent='Atualizado: '+new Date().toLocaleTimeString('pt-PT',{hour:'2-digit',minute:'2-digit'});
-    drawCompare();
-    document.getElementById('cLoading').style.display='none';
-    document.getElementById('cWrap').style.display='block';
-    document.getElementById('cHint').style.display='block';
-  }catch(e){
-    document.getElementById('cLoading').innerHTML='<span style="color:var(--red)">Erro ao carregar dados. Verifica a ligação.</span>';
-  }
+function loadCompare() {
+  cResults = ctrs.map(c => getLatest(c.code, ind.id));
+  document.getElementById('lastUpd').textContent = 'Dados: ' + new Date(DATA.meta.updated).toLocaleDateString('pt-PT');
+  document.getElementById('cLoading').style.display = 'none';
+  document.getElementById('cEmpty').style.display = 'none';
+  document.getElementById('cWrap').style.display = 'block';
+  document.getElementById('cHint').style.display = 'block';
+  drawCompare();
 }
 function drawCompare(){
   const canvas=document.getElementById('cChart');
@@ -573,7 +535,61 @@ function drawCompare(){
     }
   });
 }
-async function refresh(){ cache={}; if(ctrs.length) loadCompare(); if(view==='drill'&&dC1) loadDrill(); }
+async function refresh() {
+  const WB = 'https://api.worldbank.org/v2';
+  const btn = document.querySelector('.refresh-btn:last-child');
+  btn.textContent = '⏳ A atualizar...';
+  btn.disabled = true;
+  try {
+    for (const a of AREAS) {
+      for (const indicator of a.inds) {
+        const url = `${WB}/country/all/indicator/${indicator.id}?format=json&date=2005:2025&per_page=20000`;
+        const r = await fetch(url);
+        if (!r.ok) continue;
+        const j = await r.json();
+        const rows = (Array.isArray(j) && Array.isArray(j[1])) ? j[1] : [];
+        for (const row of rows) {
+          const code = row.countryiso3code;
+          if (!DATA.countries[code]) continue;
+          if (!DATA.countries[code][indicator.id]) {
+            DATA.countries[code][indicator.id] = { latest: { value: null, year: null }, series: [] };
+          }
+          const entry = DATA.countries[code][indicator.id];
+          if (row.value != null) {
+            const yr = parseInt(row.date);
+            const existing = entry.series.find(s => s.y === yr);
+            if (existing) existing.v = row.value;
+            else entry.series.push({ y: yr, v: row.value });
+          }
+        }
+        for (const code of Object.keys(DATA.countries)) {
+          const entry = DATA.countries[code][indicator.id];
+          if (!entry) continue;
+          entry.series.sort((a, b) => a.y - b.y);
+          if (entry.series.length > 0) {
+            const last = entry.series[entry.series.length - 1];
+            entry.latest = { value: last.v, year: String(last.y) };
+          }
+        }
+      }
+    }
+    DATA.meta.updated = new Date().toISOString();
+    btn.textContent = '✓ Atualizado!';
+    setTimeout(() => { btn.textContent = '↻ Atualizar'; btn.disabled = false; }, 2000);
+    if (ctrs.length) loadCompare();
+    if (view === 'drill') loadDrill();
+  } catch (e) {
+    btn.textContent = '✗ Erro';
+    setTimeout(() => { btn.textContent = '↻ Atualizar'; btn.disabled = false; }, 2000);
+  }
+}
+function exportData() {
+  const blob = new Blob([JSON.stringify(DATA, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = `worldcompare-data-${new Date().toISOString().slice(0,10)}.json`;
+  a.click(); URL.revokeObjectURL(url);
+}
 
 // ── DRILL ────────────────────────────────────────────────────
 async function openDrill(c,latest){
@@ -681,7 +697,7 @@ function goBack(){
 }
 function goHome(){
   if(view==='drill') goBack();
-  ctrs=[]; ind=AREAS[0].inds[0]; area=AREAS[0]; cache={}; cResults=[];
+  ctrs=[]; ind=AREAS[0].inds[0]; area=AREAS[0]; cResults=[];
   renderAreas(); renderInds(); renderCTags(); updCount(); showEmpty();
   document.getElementById('lastUpd').textContent='';
 }
