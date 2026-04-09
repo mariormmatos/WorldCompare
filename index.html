@@ -621,15 +621,13 @@ function openDrill() {
   loadDrill();
 }
 function loadDrill() {
-  document.getElementById('dLoading').style.display = 'flex';
-  document.getElementById('dWrap').style.display = 'none';
   const seriesMap = {};
   for (const c of ctrs) {
     seriesMap[c.code] = getSeries(c.code, ind.id);
   }
-  drawDrill(seriesMap);
   document.getElementById('dLoading').style.display = 'none';
   document.getElementById('dWrap').style.display = 'block';
+  drawDrill(seriesMap);
 }
 function drawDrill(seriesMap) {
   const canvas = document.getElementById('dChart');
