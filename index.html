@@ -198,6 +198,10 @@
     height:300px; color:var(--text3); font-size:14px; gap:10px; text-align:center;
   }
   .chart-empty .ei { font-size:36px; opacity:.3; }
+  .chart-nodata {
+    font-size:12px; color:var(--text3); font-style:italic;
+    text-align:center; margin-top:8px; padding:0 16px;
+  }
 
   /* ── DRILL ── */
   .drill-info {
@@ -277,6 +281,7 @@
     <div class="chart-empty" id="cEmpty"><span class="ei">📊</span>Seleciona indicador e países</div>
     <div class="chart-wrap" id="cWrap" style="display:none"><canvas id="cChart"></canvas></div>
     <div class="chart-hint" id="cHint" style="display:none">Toca numa barra para ver a evolução histórica</div>
+    <div class="chart-nodata" id="cNoData" style="display:none"></div>
   </div>
 </div>
 
@@ -382,6 +387,7 @@ let stimer=null;
 
 // ── INIT ─────────────────────────────────────────────────────
 function init() {
+  Chart.register(ChartDataLabels);
   // Kill Chart.js built-in white-canvas plugin
   try {
     const bgP = Chart.registry.plugins.get('backgroundColor');
@@ -491,6 +497,7 @@ function showEmpty(){
   document.getElementById('cEmpty').style.display='flex';
   document.getElementById('cWrap').style.display='none';
   document.getElementById('cHint').style.display='none';
+  document.getElementById('cNoData').style.display='none';
 }
 function loadCompare() {
   cResults = ctrs.map(c => getLatest(c.code, ind.id));
@@ -501,37 +508,83 @@ function loadCompare() {
   document.getElementById('cHint').style.display = 'block';
   drawCompare();
 }
-function drawCompare(){
-  const canvas=document.getElementById('cChart');
-  if(cChart){cChart.destroy();cChart=null;}
-  Chart.defaults.color='#7a8fa8';
-  Chart.defaults.font.family="-apple-system,BlinkMacSystemFont,'SF Pro Display',sans-serif";
-  cChart=new Chart(canvas.getContext('2d'),{
-    type:'bar',
-    data:{
-      labels:ctrs.map(c=>c.flag+' '+c.name),
-      datasets:[{
-        data:cResults.map(r=>r.value ?? 0),
-        backgroundColor:ctrs.map((_,i)=>hexAlpha(PAL[i%PAL.length],0.16)),
-        borderColor:ctrs.map((_,i)=>PAL[i%PAL.length]),
-        borderWidth:2, borderRadius:8, borderSkipped:false,
+function drawCompare() {
+  const canvas = document.getElementById('cChart');
+  if (cChart) { cChart.destroy(); cChart = null; }
+
+  // Separate countries with data from those without
+  const withData = [];
+  const noData = [];
+  ctrs.forEach((c, i) => {
+    if (cResults[i].value != null) {
+      withData.push({ country: c, result: cResults[i], palIdx: i });
+    } else {
+      noData.push(c);
+    }
+  });
+
+  // Show no-data note
+  const ndEl = document.getElementById('cNoData');
+  if (noData.length) {
+    ndEl.textContent = 'Sem dados disponíveis para: ' + noData.map(c => c.flag + ' ' + c.name).join(', ');
+    ndEl.style.display = 'block';
+  } else {
+    ndEl.style.display = 'none';
+  }
+
+  if (!withData.length) {
+    document.getElementById('cWrap').style.display = 'none';
+    document.getElementById('cEmpty').style.display = 'flex';
+    return;
+  }
+
+  const maxVal = Math.max(...withData.map(d => Math.abs(d.result.value)));
+
+  Chart.defaults.color = '#7a8fa8';
+  Chart.defaults.font.family = "-apple-system,BlinkMacSystemFont,'SF Pro Display',sans-serif";
+  cChart = new Chart(canvas.getContext('2d'), {
+    type: 'bar',
+    data: {
+      labels: withData.map(d => d.country.flag + ' ' + d.country.name),
+      datasets: [{
+        data: withData.map(d => d.result.value),
+        backgroundColor: withData.map(d => hexAlpha(PAL[d.palIdx % PAL.length], 0.16)),
+        borderColor: withData.map(d => PAL[d.palIdx % PAL.length]),
+        borderWidth: 2, borderRadius: 8, borderSkipped: false,
       }]
     },
-    options:{
-      indexAxis:'y', responsive:true, maintainAspectRatio:false, animation:{duration:400},
-      plugins:{
-        legend:{display:false},
-        tooltip:{
-          callbacks:{label:c=>'  '+ind.fmt(c.raw)},
-          backgroundColor:'#1a2332', borderColor:'rgba(77,217,232,.2)', borderWidth:1,
-          titleColor:'#e8edf4', bodyColor:'#4dd9e8', padding:12, cornerRadius:10,
+    options: {
+      indexAxis: 'y', responsive: true, maintainAspectRatio: false, animation: { duration: 400 },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: { label: c => '  ' + ind.fmt(c.raw) },
+          backgroundColor: '#1a2332', borderColor: 'rgba(77,217,232,.2)', borderWidth: 1,
+          titleColor: '#e8edf4', bodyColor: '#4dd9e8', padding: 12, cornerRadius: 10,
+        },
+        datalabels: {
+          anchor: function(ctx) {
+            const val = Math.abs(ctx.dataset.data[ctx.dataIndex]);
+            return (val / maxVal) > 0.8 ? 'center' : 'end';
+          },
+          align: function(ctx) {
+            const val = Math.abs(ctx.dataset.data[ctx.dataIndex]);
+            return (val / maxVal) > 0.8 ? 'center' : 'right';
+          },
+          color: function(ctx) {
+            const val = Math.abs(ctx.dataset.data[ctx.dataIndex]);
+            if ((val / maxVal) > 0.8) return '#e8edf4';
+            return ctx.dataset.borderColor[ctx.dataIndex];
+          },
+          font: { weight: 'bold', size: 11 },
+          formatter: function(value) { return ind.fmt(value); },
         }
       },
-      scales:{
-        x:{grid:{color:'rgba(255,255,255,.04)'},ticks:{callback:v=>ind.fmt(v),maxTicksLimit:5,font:{size:10}}},
-        y:{grid:{display:false},ticks:{font:{size:12}}}
+      scales: {
+        x: { grid: { color: 'rgba(255,255,255,.04)' }, ticks: { callback: v => ind.fmt(v), maxTicksLimit: 5, font: { size: 10 } } },
+        y: { grid: { display: false }, ticks: { font: { size: 12 } } }
       },
-      onClick:(e,els)=>{ if(els.length) openDrill(ctrs[els[0].index],cResults[els[0].index]); }
+      onClick: (e, els) => { if (els.length) openDrill(); }
     }
   });
 }
